@@ -540,31 +540,44 @@ export default {
       return new Response(null, { headers: corsHeaders });
     }
 
+    const secHeaders = {
+      'Content-Security-Policy': "default-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com;",
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY'
+    };
+
     // Serve HTML Web UI
     if (url.pathname === '/' || url.pathname === '/index.html') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response(JSON.stringify({ error: 'Method not allowed. Use GET.' }), {
+          status: 405,
+          headers: { 'Content-Type': 'application/json', ...corsHeaders, ...secHeaders }
+        });
+      }
       return new Response(HTML_PAGE, {
-        headers: { 'Content-Type': 'text/html; charset=utf-8', ...corsHeaders }
+        headers: { 'Content-Type': 'text/html; charset=utf-8', ...corsHeaders, ...secHeaders }
       });
     }
 
     // Serve SKILL.md
     if (url.pathname === '/SKILL.md' || url.pathname === '/skill.md') {
       return new Response(SKILL_MD, {
-        headers: { 'Content-Type': 'text/markdown; charset=utf-8', ...corsHeaders }
+        headers: { 'Content-Type': 'text/markdown; charset=utf-8', ...corsHeaders, ...secHeaders }
       });
     }
 
     // Serve openapi.json
     if (url.pathname === '/openapi.json') {
       return new Response(JSON.stringify(OPENAPI_JSON, null, 2), {
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders }
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders, ...secHeaders }
       });
     }
 
     // Health check
     if (url.pathname === '/health' || url.pathname === '/api/health') {
       return new Response(JSON.stringify({ status: 'ok', service: 'edgeperf', version: '1.0.0' }), {
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders }
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders, ...secHeaders }
       });
     }
 
@@ -573,7 +586,7 @@ export default {
       if (request.method !== 'POST') {
         return new Response(JSON.stringify({ error: 'Method not allowed. Use POST.' }), {
           status: 405,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          headers: { 'Content-Type': 'application/json', ...corsHeaders, ...secHeaders }
         });
       }
 
@@ -583,7 +596,7 @@ export default {
       } catch (e) {
         return new Response(JSON.stringify({ error: 'Invalid JSON body.' }), {
           status: 400,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          headers: { 'Content-Type': 'application/json', ...corsHeaders, ...secHeaders }
         });
       }
 
@@ -591,7 +604,7 @@ export default {
       if (!targetUrl || typeof targetUrl !== 'string') {
         return new Response(JSON.stringify({ error: 'Missing required field: url' }), {
           status: 400,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          headers: { 'Content-Type': 'application/json', ...corsHeaders, ...secHeaders }
         });
       }
 
@@ -599,7 +612,7 @@ export default {
       if (!safety.safe) {
         return new Response(JSON.stringify({ error: safety.reason }), {
           status: 403,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          headers: { 'Content-Type': 'application/json', ...corsHeaders, ...secHeaders }
         });
       }
 
@@ -726,13 +739,13 @@ export default {
       };
 
       return new Response(JSON.stringify(report, null, 2), {
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders }
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders, ...secHeaders }
       });
     }
 
     return new Response(JSON.stringify({ error: 'Not found' }), {
       status: 404,
-      headers: { 'Content-Type': 'application/json', ...corsHeaders }
+      headers: { 'Content-Type': 'application/json', ...corsHeaders, ...secHeaders }
     });
   }
 };
