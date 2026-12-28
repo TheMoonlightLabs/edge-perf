@@ -6,6 +6,8 @@
 
 import { Type } from "typebox";
 
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB OOM DoS cap
+
 function isSafeUrl(targetUrlStr) {
   try {
     const parsed = new URL(targetUrlStr);
@@ -21,29 +23,57 @@ function isSafeUrl(targetUrlStr) {
       host === "localhost" ||
       host.endsWith(".local") ||
       host.endsWith(".internal") ||
-      host === "0.0.0.0" ||
       host === "::1" ||
       host === "::" ||
       host.startsWith("fe80:") ||
       host.startsWith("fc") ||
       host.startsWith("fd") ||
+      host.startsWith("::ffff:0.") ||
       host.startsWith("::ffff:127.") ||
       host.startsWith("::ffff:10.") ||
       host.startsWith("::ffff:169.254.") ||
       host.startsWith("::ffff:192.168.") ||
+      host.startsWith("0.") ||
       host.startsWith("127.") ||
       host.startsWith("10.") ||
       host.startsWith("169.254.") ||
       host.startsWith("192.168.") ||
+      /^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\./.test(host) ||
       /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
       (!host.includes(".") && !host.includes(":"))
     ) {
-      return { safe: false, reason: "Target host is private, loopback, link-local, or cloud metadata IP." };
+      return { safe: false, reason: "Target host is private, loopback, CGNAT, link-local, or cloud metadata IP." };
     }
     return { safe: true, url: parsed.toString() };
   } catch (err) {
     return { safe: false, reason: "Malformed URL: " + err.message };
   }
+}
+
+async function readBoundedBytes(resp, maxBytes = MAX_RESPONSE_BYTES) {
+  if (!resp.body || typeof resp.body.getReader !== "function") {
+    const buf = await resp.arrayBuffer();
+    return { bytes: Math.min(buf.byteLength, maxBytes), truncated: buf.byteLength > maxBytes };
+  }
+  const reader = resp.body.getReader();
+  let total = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        total = maxBytes;
+        truncated = true;
+        await reader.cancel();
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { bytes: total, truncated };
 }
 
 function calculatePercentile(sortedArr, p) {
@@ -96,7 +126,7 @@ export default function edgeperfGuardExtension(pi) {
               "Accept": "*/*"
             }
           });
-          const buf = await resp.arrayBuffer();
+          const { bytes, truncated } = await readBoundedBytes(resp);
           const latency = Math.max(1, Date.now() - start);
           latencies.push(latency);
 
@@ -104,7 +134,8 @@ export default function edgeperfGuardExtension(pi) {
             probe: i + 1,
             status: resp.status,
             latency_ms: latency,
-            bytes: buf.byteLength,
+            bytes,
+            truncated,
             content_type: resp.headers.get("content-type") || "",
             cache_control: resp.headers.get("cache-control") || "",
             cf_ray: resp.headers.get("cf-ray") || ""
