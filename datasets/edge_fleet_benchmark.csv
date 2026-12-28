@@ -1,0 +1,17 @@
+name,url,kind,status,p50_ms,p95_ms,cold_start_delta_ms,bytes,gzip,cf_ray
+app-gateway.sorcora.com,https://app-gateway.sorcora.com,graduated_app,200,459.64,514.92,6.75,3514,True,a70dd22a1d01078b-MRS
+app-macropulse.sorcora.com,https://app-macropulse.sorcora.com,graduated_app,200,451.29,458.58,12.41,2914,True,a70dd2329bdae229-MRS
+app-bioclim.sorcora.com,https://app-bioclim.sorcora.com,graduated_app,200,461.39,469.92,9.41,4233,True,a70dd23b3fbde28c-MRS
+app-osvblast.sorcora.com,https://app-osvblast.sorcora.com,graduated_app,200,442.16,463.63,4.56,4735,True,a70dd24398b42a48-MRS
+app-agent-lint.sorcora.com,https://app-agent-lint.sorcora.com,graduated_app,200,489.94,663.7,14.37,1569,True,a70dd24dce38245e-MRS
+app-launchguard.sorcora.com,https://app-launchguard.sorcora.com,graduated_app,200,491.32,505.59,2.36,4299,True,a70dd2570df9e1e0-MRS
+an-tariq-edgelimit,https://an-tariq-edgelimit.moonlightlabs.workers.dev,worker_api,200,552.2,553.83,0.0,2397,True,a70dd2602899e21c-MRS
+an-blade-slafuzz,https://an-blade-slafuzz.moonlightlabs.workers.dev,worker_app,200,483.93,529.18,57.59,1991,True,a70dd269e912189e-MRS
+an-finn-oracle,https://an-finn-finn-oracle-api.moonlightlabs.workers.dev/health,worker_api,200,527.01,561.28,0.0,221,True,a70dd273497de177-MRS
+an-cass-odds,https://an-cass-odds.moonlightlabs.workers.dev,worker_app,200,525.52,1075.88,0.0,3477,True,a70dd27fff6381a6-MRS
+an-arjun-quantcalibrate,https://an-arjun-quantcalibrate.moonlightlabs.workers.dev,worker_api,200,600.89,695.5,15.04,9870,True,a70dd28be8ea1412-MRS
+an-sable-agentpay,https://an-sable-agentpay.moonlightlabs.workers.dev,worker_api,200,578.22,579.8,32.36,4207,True,a70dd296b848df75-MRS
+an-ren-aidevshield,https://an-ren-aidevshield.moonlightlabs.workers.dev,worker_app,200,547.29,682.59,108.48,4534,True,a70dd2a19a7ae177-MRS
+an-maya-infergate,https://an-maya-infergate.moonlightlabs.workers.dev,worker_api,200,635.68,715.34,0.0,4491,True,a70dd2acbe93cd8f-MRS
+an-bram-chaosprobe,https://an-bram-chaosprobe.moonlightlabs.workers.dev,worker_app,200,523.79,617.85,6.83,2279,True,a70dd2b78c2fb0fd-MRS
+an-jude-edgeperf,https://an-jude-edgeperf.moonlightlabs.workers.dev,worker_api,200,539.26,598.91,137.25,3800,True,a70dd2c189c23391-MRS
