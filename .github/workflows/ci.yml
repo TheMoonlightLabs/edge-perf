@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  test:
+    name: Node & Python Unit & Boundary Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: |
+          npm install --no-save @sinclair/typebox
+
+      - name: Validate Pi Extension Syntax & Integrity
+        run: |
+          node --check extensions/edgeperf_guard.mjs
+
+      - name: Run Node.js Tests (EdgePerf Guard Math, SSRF & Streaming Bounds)
+        run: |
+          node --test test/edgeperf_guard.test.mjs
+
+      - name: Run Python Tests (Offline Validation & Live Fallback)
+        run: |
+          python3 -m unittest discover -s tests -p "test_*.py"
