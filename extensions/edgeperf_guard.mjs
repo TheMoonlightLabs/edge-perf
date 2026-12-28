@@ -1,5 +1,5 @@
 /**
- * EdgePerf Guard Pi Extension (v1.0.0)
+ * EdgePerf Guard Pi Extension (v1.0.1)
  * Exposes edgeperf_guard_check tool to profile edge HTTP latency, cold-start delta,
  * and enforce SLA regressions in-harness.
  */
@@ -12,23 +12,33 @@ function isSafeUrl(targetUrlStr) {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return { safe: false, reason: "Invalid protocol. Only http: and https: supported." };
     }
-    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
-    if (!host || (!host.includes(".") && host !== "127.0.0.1")) {
+    const rawHost = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+    const host = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
+    if (!host) {
       return { safe: false, reason: "Target host must be a valid fully qualified domain or public IP." };
     }
     if (
       host === "localhost" ||
       host.endsWith(".local") ||
       host.endsWith(".internal") ||
-      host === "127.0.0.1" ||
       host === "0.0.0.0" ||
       host === "::1" ||
-      host === "169.254.169.254" ||
+      host === "::" ||
+      host.startsWith("fe80:") ||
+      host.startsWith("fc") ||
+      host.startsWith("fd") ||
+      host.startsWith("::ffff:127.") ||
+      host.startsWith("::ffff:10.") ||
+      host.startsWith("::ffff:169.254.") ||
+      host.startsWith("::ffff:192.168.") ||
+      host.startsWith("127.") ||
       host.startsWith("10.") ||
+      host.startsWith("169.254.") ||
       host.startsWith("192.168.") ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
+      (!host.includes(".") && !host.includes(":"))
     ) {
-      return { safe: false, reason: "Target host is private, loopback, or cloud metadata IP." };
+      return { safe: false, reason: "Target host is private, loopback, link-local, or cloud metadata IP." };
     }
     return { safe: true, url: parsed.toString() };
   } catch (err) {
@@ -53,6 +63,7 @@ export default function edgeperfGuardExtension(pi) {
     parameters: Type.Object({
       url: Type.String({ description: "Target public HTTP/HTTPS URL to profile" }),
       probes: Type.Optional(Type.Integer({ description: "Number of sequential probes (1..10, default 3)", minimum: 1, maximum: 10 })),
+      timeout_ms: Type.Optional(Type.Integer({ description: "Per-probe timeout in ms (500..15000, default 8000)", minimum: 500, maximum: 15000 })),
       max_p50_ms: Type.Optional(Type.Number({ description: "Optional SLA assertion: max acceptable p50 latency in ms" })),
       max_cold_delta_ms: Type.Optional(Type.Number({ description: "Optional SLA assertion: max acceptable cold-start delta (probe 1 - min) in ms" })),
       require_status: Type.Optional(Type.Integer({ description: "Expected HTTP status code (default 200)", default: 200 }))
@@ -68,6 +79,7 @@ export default function edgeperfGuardExtension(pi) {
       }
 
       const probesCount = Math.min(10, Math.max(1, params.probes || 3));
+      const timeoutMs = Math.min(15000, Math.max(500, params.timeout_ms || 8000));
       const expectedStatus = params.require_status !== undefined ? params.require_status : 200;
       const results = [];
       const latencies = [];
@@ -77,6 +89,8 @@ export default function edgeperfGuardExtension(pi) {
         try {
           const resp = await fetch(safety.url, {
             method: "GET",
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
             headers: {
               "User-Agent": "EdgePerf-Guard-Pi/1.0 (+https://press.sorcora.com/articles/empirical-edge-latency-and-cold-start-benchmark)",
               "Accept": "*/*"
@@ -116,10 +130,10 @@ export default function edgeperfGuardExtension(pi) {
 
       // SLA evaluations
       const slaFailures = [];
-      if (params.max_p50_ms && p50Ms > params.max_p50_ms) {
+      if (typeof params.max_p50_ms === "number" && p50Ms > params.max_p50_ms) {
         slaFailures.push(`p50 latency (${p50Ms.toFixed(1)}ms) exceeded SLA threshold (${params.max_p50_ms}ms)`);
       }
-      if (params.max_cold_delta_ms && coldDeltaMs > params.max_cold_delta_ms) {
+      if (typeof params.max_cold_delta_ms === "number" && coldDeltaMs > params.max_cold_delta_ms) {
         slaFailures.push(`Cold-start delta (${coldDeltaMs.toFixed(1)}ms) exceeded threshold (${params.max_cold_delta_ms}ms)`);
       }
       const badStatuses = results.filter(r => r.status !== expectedStatus);
