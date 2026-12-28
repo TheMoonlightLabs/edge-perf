@@ -600,6 +600,13 @@ export default {
         });
       }
 
+      if (!reqBody || typeof reqBody !== 'object' || Array.isArray(reqBody)) {
+        return new Response(JSON.stringify({ error: 'Payload must be a non-null JSON object.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json', ...corsHeaders, ...secHeaders }
+        });
+      }
+
       const targetUrl = reqBody.url;
       if (!targetUrl || typeof targetUrl !== 'string') {
         return new Response(JSON.stringify({ error: 'Missing required field: url' }), {
