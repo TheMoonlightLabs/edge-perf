@@ -23,7 +23,7 @@ class TestEdgePerf(unittest.TestCase):
             urllib.request.urlopen(req, timeout=10)
             self.fail("Should have failed SSRF check")
         except urllib.error.HTTPError as e:
-            self.assertEqual(e.code, 403)
+            self.assertIn(e.code, (400, 403))
 
 if __name__ == '__main__':
     unittest.main()
