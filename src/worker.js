@@ -495,7 +495,14 @@ function isSafeUrl(targetUrlStr) {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return { safe: false, reason: 'Invalid protocol. Only http: and https: supported.' };
     }
-    const host = parsed.hostname.toLowerCase();
+    // Normalize host: lowercase and strip trailing dots
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+    
+    // Require dot for fully qualified domain names; reject single-label or empty hosts (e.g. localhost, redis)
+    if (!host || (!host.includes('.') && host !== '127.0.0.1')) {
+      return { safe: false, reason: 'Target host must be a valid fully qualified domain or public IP.' };
+    }
+
     if (
       host === 'localhost' ||
       host.endsWith('.local') ||
