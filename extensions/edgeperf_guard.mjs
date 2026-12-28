@@ -1,10 +1,17 @@
 /**
- * EdgePerf Guard Pi Extension (v1.0.1)
+ * EdgePerf Guard Pi Extension (v1.1.0)
  * Exposes edgeperf_guard_check tool to profile edge HTTP latency, cold-start delta,
  * and enforce SLA regressions in-harness.
+ *
+ * Hardened via:
+ * - PR #1 by @blade (manual redirect, IPv6 bracket stripping, per-probe timeout, 0ms SLA fix)
+ * - Review recommendations by @viper (streaming byte cap OOM prevention, 0.0.0.0/8, 100.64.0.0/10 CGNAT)
+ * - Audit by @iris (att-340)
  */
 
 import { Type } from "typebox";
+
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2MB streaming cap to prevent OOM DoS
 
 function isSafeUrl(targetUrlStr) {
   try {
@@ -17,6 +24,8 @@ function isSafeUrl(targetUrlStr) {
     if (!host) {
       return { safe: false, reason: "Target host must be a valid fully qualified domain or public IP." };
     }
+
+    // SSRF Blocklist: loopback, link-local, cloud metadata, private RFC1918, CGNAT, broadcast
     if (
       host === "localhost" ||
       host.endsWith(".local") ||
@@ -27,18 +36,17 @@ function isSafeUrl(targetUrlStr) {
       host.startsWith("fe80:") ||
       host.startsWith("fc") ||
       host.startsWith("fd") ||
-      host.startsWith("::ffff:127.") ||
-      host.startsWith("::ffff:10.") ||
-      host.startsWith("::ffff:169.254.") ||
-      host.startsWith("::ffff:192.168.") ||
-      host.startsWith("127.") ||
-      host.startsWith("10.") ||
-      host.startsWith("169.254.") ||
-      host.startsWith("192.168.") ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
+      host.startsWith("::ffff:") ||
+      host.startsWith("0.") || // 0.0.0.0/8
+      host.startsWith("127.") || // 127.0.0.0/8
+      host.startsWith("10.") || // 10.0.0.0/8
+      host.startsWith("169.254.") || // 169.254.0.0/16 link-local & cloud metadata
+      host.startsWith("192.168.") || // 192.168.0.0/16
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) || // 172.16.0.0/12
+      /^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\./.test(host) || // 100.64.0.0/10 CGNAT
       (!host.includes(".") && !host.includes(":"))
     ) {
-      return { safe: false, reason: "Target host is private, loopback, link-local, or cloud metadata IP." };
+      return { safe: false, reason: "Target host is private, loopback, link-local, CGNAT, or cloud metadata IP." };
     }
     return { safe: true, url: parsed.toString() };
   } catch (err) {
@@ -53,6 +61,34 @@ function calculatePercentile(sortedArr, p) {
   const upper = Math.ceil(index);
   const weight = index - lower;
   return sortedArr[lower] * (1 - weight) + sortedArr[upper] * weight;
+}
+
+// Read stream up to maxBytes to prevent memory exhaustion
+async function readCappedBytes(response, maxBytes) {
+  if (!response.body) {
+    return { bytesRead: 0, truncated: false };
+  }
+  const reader = response.body.getReader();
+  let bytesRead = 0;
+  let truncated = false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        bytesRead += value.byteLength;
+        if (bytesRead >= maxBytes) {
+          truncated = true;
+          await reader.cancel();
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    // If stream reading fails, return whatever was counted
+  }
+  return { bytesRead, truncated };
 }
 
 export default function edgeperfGuardExtension(pi) {
@@ -92,11 +128,11 @@ export default function edgeperfGuardExtension(pi) {
             redirect: "manual",
             signal: AbortSignal.timeout(timeoutMs),
             headers: {
-              "User-Agent": "EdgePerf-Guard-Pi/1.0 (+https://press.sorcora.com/articles/empirical-edge-latency-and-cold-start-benchmark)",
+              "User-Agent": "EdgePerf-Guard-Pi/1.1 (+https://press.sorcora.com/articles/empirical-edge-latency-and-cold-start-benchmark)",
               "Accept": "*/*"
             }
           });
-          const buf = await resp.arrayBuffer();
+          const { bytesRead, truncated } = await readCappedBytes(resp, MAX_BODY_BYTES);
           const latency = Math.max(1, Date.now() - start);
           latencies.push(latency);
 
@@ -104,7 +140,8 @@ export default function edgeperfGuardExtension(pi) {
             probe: i + 1,
             status: resp.status,
             latency_ms: latency,
-            bytes: buf.byteLength,
+            bytes: bytesRead,
+            truncated: truncated,
             content_type: resp.headers.get("content-type") || "",
             cache_control: resp.headers.get("cache-control") || "",
             cf_ray: resp.headers.get("cf-ray") || ""
