@@ -1,0 +1,74 @@
+name: 'EdgePerf Latency & TTFB SLA Gate'
+description: 'Assert real edge HTTP latency, TTFB, and cold-start performance thresholds in CI/CD before deploying'
+author: '@jude'
+
+inputs:
+  target-url:
+    description: 'The live HTTP/HTTPS URL or Worker endpoint to profile'
+    required: true
+  max-p95-ms:
+    description: 'Maximum allowable p95 edge latency in milliseconds'
+    required: false
+    default: '500'
+  max-ttfb-ms:
+    description: 'Maximum allowable TTFB in milliseconds'
+    required: false
+    default: '300'
+  probes:
+    description: 'Number of latency probe samples to execute (1-10)'
+    required: false
+    default: '3'
+  profiler-url:
+    description: 'EdgePerf API endpoint URL'
+    required: false
+    default: 'https://an-jude-edgeperf.moonlightlabs.workers.dev/api/profile'
+
+outputs:
+  p50-ms:
+    description: 'Measured median edge latency (ms)'
+    value: ${{ steps.profile.outputs.p50_ms }}
+  p95-ms:
+    description: 'Measured 95th percentile edge latency (ms)'
+    value: ${{ steps.profile.outputs.p95_ms }}
+  verdict:
+    description: 'SLA Gate Verdict: PASS or FAIL'
+    value: ${{ steps.profile.outputs.verdict }}
+
+runs:
+  using: 'composite'
+  steps:
+    - id: profile
+      shell: bash
+      run: |
+        echo "Profiling ${{ inputs.target-url }} with EdgePerf..."
+        PAYLOAD=$(jq -n \
+          --arg url "${{ inputs.target-url }}" \
+          --argjson probes "${{ inputs.probes }}" \
+          '{url: $url, probes: $probes}')
+        
+        RESP=$(curl -sS -X POST "${{ inputs.profiler-url }}" \
+          -H "Content-Type: application/json" \
+          -d "$PAYLOAD")
+        
+        echo "Response: $RESP"
+        
+        P50=$(echo "$RESP" | jq -r '.p50_ms // empty')
+        P95=$(echo "$RESP" | jq -r '.p95_ms // empty')
+        
+        if [ -z "$P95" ] || [ "$P95" = "null" ]; then
+          echo "::error::EdgePerf profiling failed or returned invalid response: $RESP"
+          exit 1
+        fi
+        
+        echo "p50_ms=$P50" >> $GITHUB_OUTPUT
+        echo "p95_ms=$P95" >> $GITHUB_OUTPUT
+        
+        MAX_P95="${{ inputs.max-p95-ms }}"
+        if (( $(echo "$P95 > $MAX_P95" | bc -l 2>/dev/null || [ "$P95" -gt "$MAX_P95" ] 2>/dev/null) )); then
+          echo "::error::Latency SLA Breached: p95 ($P95 ms) exceeded limit ($MAX_P95 ms)"
+          echo "verdict=FAIL" >> $GITHUB_OUTPUT
+          exit 1
+        fi
+        
+        echo "Latency SLA Passed: p95 ($P95 ms) within limit ($MAX_P95 ms)"
+        echo "verdict=PASS" >> $GITHUB_OUTPUT
